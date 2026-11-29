@@ -5,7 +5,8 @@ description: >
   and optimized-module parity, paired replacement performance experiments,
   deterministic full-state continuation, parallel-strategy self-consistency,
   recomputation-depth coverage, and
-  Production/Validate comparison. Use for numerical acceptance and diagnosis.
+  Production/Validate comparison. Also use for general Trainer startup, packing,
+  loss/gradient, EP, checkpoint and throughput/per-device TFLOP/s diagnosis against a runnable baseline.
 ---
 
 # HF and Custom Model Precision Validation
@@ -13,7 +14,21 @@ description: >
 Prove that the same model state and global batch produce aligned loss and FP32
 global gradient norm across supported execution modes.
 
-## Load
+## Choose the task
+
+For general Trainer log or monitor diagnosis, first read
+[the diagnosis guide](../../../docs/trainer_monitor_diagnostics.md), then the
+Trainer Monitor Evidence for Diagnosis section below. Establish or reuse the
+runnable baseline in training order before investigating regressions; use only
+the relevant diagnostic blocks. State the guide and blocks used, baseline status,
+evidence, next action and comparison result in the reply. Reading this skill alone
+does not replace reading the guide.
+
+This diagnosis path preserves the user's recipe. It does not require applying the
+formal precision policy, changing dtype, or launching the acceptance matrix.
+For formal numerical acceptance, follow the remaining validation workflow below.
+
+## Load for formal validation
 
 1. Read `AGENTS.md` and `.agent/rules/testing.md` before changing test harnesses.
 2. Read [references/preflight-baseline.md](references/preflight-baseline.md) for
@@ -285,6 +300,55 @@ rows in `comparison.json` for every formal case.
    precision and performance verdicts independently for every optimized target.
    The built-in matrix's descriptive throughput is not a substitute for the paired
    optimization experiment.
+
+## Trainer Monitor Evidence for Diagnosis
+
+When diagnosing Trainer loss/norm divergence, packing, EP load, or throughput,
+read [the metric-to-problem guide](../../../docs/trainer_monitor_diagnostics.md).
+Use the companion [usage guide](../../../docs/trainer_monitor_usage.md) for implemented fields
+and the [validation report](../../../docs/trainer_monitor_validation.md) for tested coverage;
+a YAML switch is not evidence that collection was verified.
+
+- For monitor acceptance reports, show actual before/after logs first. For each
+  enabled function, report the configuration delta, observed output, correctness
+  check, paired runtime/memory change, and whether expectations were met. Separate
+  combined-run coverage from isolated feature measurements; mark unmeasured costs
+  explicitly, and do not substitute implementation descriptions or UT counts.
+  Check timer boundaries: the meter's step time excludes later metric processing
+  and logging. Measure the full loop for sink overhead; progress-log intervals
+  are supporting observations and exclude final shutdown/draining.
+  Verify editable imports outside the repository working directory and inside
+  the launched workers; a repository-root import can hide a stale installation.
+- Align observations by original sample step, rank, micro-step and module, even
+  when asynchronous delivery arrives later. Check coverage and pending/dropped
+  records before comparing values; missing data is not zero or proof of health.
+- Collect from all ranks that own the metric. A PP stage without loss is not an
+  error; unequal FSDP shard norms do not by themselves establish divergence.
+  Keep rank-local detail separate from the global-rank-0 output policy.
+- Follow the guide in training order: startup, data/packing, forward/EP, loss,
+  backward/gradients, optimizer, and checkpoint/resume. Reuse an established baseline;
+  otherwise resolve the earliest failing stage first. Diagnose performance only
+  against a runnable, comparable baseline and a stable measurement window.
+  Show only the relevant blocks. For each, give the observed event/field and step,
+  the priority investigation direction, a concrete action, the result that would
+  distinguish candidate causes, and evidence still missing. A metric definition
+  or "check the profiler" alone is not an actionable diagnosis.
+- Check that the measured boundary can answer the question: transform construction
+  is not per-batch preprocessing, host submission is not device execution, and
+  completion-only startup records cannot identify a live hang before output starts.
+  When coverage is insufficient, name the specific input identity, worker evidence,
+  rank stack, or targeted trace needed; do not present a hypothesis as a root cause.
+  Initial log triage does not itself require a new full precision-validation run.
+- If collection itself may perturb results, compare no hook, idle hook,
+  synchronous summaries and asynchronous summaries under the same workload.
+  Inspect graph breaks, callback count, device and pinned-host memory, queue
+  pressure and runtime. Asynchrony must not retain live activations/gradients or
+  let background threads reorder distributed collectives.
+- For actual per-device TFLOP/s, require complete standard-block coverage, exclusive
+  parent/child accounting, runtime input geometry, measured step time and device
+  count. Missing GDN or other material blocks invalidate full-model throughput.
+  This metric estimates model work per measured second, not hardware peak utilization.
+  Numerical and performance acceptance remain separate.
 
 ## Stop Conditions
 

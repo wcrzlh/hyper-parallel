@@ -127,8 +127,9 @@ def _pad_batch_tokens(
 class TextPackingCollator:
     """Pack unpadded Online text samples and emit ``cu_seq_lens``.
 
-    Only ``input_ids`` and pre-shifted ``labels`` are packed here. Unified
-    ``get_batch`` constructs loss, position, mask, and CP runtime fields.
+    ``input_ids`` and pre-shifted ``labels`` are packed here, with CPU source
+    boundary metadata for diagnostics. Unified ``get_batch`` constructs loss,
+    position, mask, and CP runtime fields; the source metadata is not transported.
     """
 
     alignment_size: int = 1
@@ -166,6 +167,12 @@ class TextPackingCollator:
         cu_seq_lens = torch.cat((zero, seq_ends))
         cu_seq_lens = cu_seq_lens.to(torch.int32)
         packed_batch["cu_seq_lens"] = cu_seq_lens
+        # Pre-shifted document tails may legitimately predict EOS. Preserve
+        # their source targets before concatenation/padding diagnostics inspect them.
+        packed_batch["packing_metadata"] = {
+            "document_ends": seq_ends,
+            "document_end_labels": torch.stack([sample["labels"][-1] for sample in model_samples]),
+        }
 
         aligned_batch = _pad_batch_tokens(
             packed_batch, self.alignment_size, {"input_ids": 0, "labels": IGNORE_INDEX}, self.pad_to_length,

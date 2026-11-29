@@ -28,6 +28,7 @@ from torch.nn import functional as F
 from transformers.activations import SiLUActivation
 
 from hyper_parallel.components.checkpoint.weight_conversion import Transpose, WeightConverter
+from hyper_parallel.trainer.runtime.monitor.interface import report_statistics
 from hyper_parallel.components.functional import grouped_matmul
 from hyper_parallel.components.functional import swiglu as npu_swiglu
 from hyper_parallel.components.functional.moe_token_permute import moe_token_permute
@@ -256,6 +257,8 @@ class GroupedExpertsModule(nn.Module):
             self.down_proj = nn.Parameter(torch.empty(config.num_experts, config.hidden_size,
                                                       config.intermediate_size))
             self.reset_parameters()
+        self.statistics_callback = None
+        self.monitor_expert_count = self.config.num_experts
 
     @property
     def limit(self) -> float:
@@ -479,6 +482,7 @@ class GroupedExpertsModule(nn.Module):
         topk_ids, topk_weights = match_grouped_experts_inputs(topk_ids, topk_weights, kwargs)
         output_shape = tuple(hidden_states.shape)
         hidden_states = self.validate_and_flatten_inputs(hidden_states, topk_ids, topk_weights)
+        report_statistics("expert_routes", self, indices=topk_ids, attempted=topk_ids.numel())
         hidden, ids, counts, weights, unpermute_indices = self.permute(hidden_states, topk_ids, topk_weights)
         hidden, counts, weights, send_splits, recv_splits, recv_inverse = self.dispatch(
             hidden, ids, counts, weights,

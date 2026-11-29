@@ -223,9 +223,6 @@ checkpoint:
   checkpoint_dir: ""
   restore_from: null
 
-debug:
-  check_nan_inf: true
-  check_dataset: null
 
 profiler:
   enable: false
