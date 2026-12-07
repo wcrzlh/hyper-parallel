@@ -4,7 +4,7 @@
 
 本次短测：全采集仅 console 的相邻日志间隔均值为 **4.300 s**，相同采集开启 TensorBoard＋W&B（含逐层 Table）为 **6.132 s，变化 42.59%**。功能输出核对通过，完整表格输出的耗时明显增加。各项独立结果见第 4 节。
 
-当前代码口径对应 `monitor_dev@2ce54199`，计时与日志格式调整及其核对结果见第 2 节；本报告在 `monitor_dev_bak` 归档。
+当前代码口径对应 `monitor_dev@8c761647`，计时与日志格式调整及其核对结果见第 2 节；本报告在 `monitor_dev_bak` 归档。
 
 ## 1. 验证环境与配方
 
@@ -81,6 +81,18 @@ timing: rank=7 step=0 phase=data_build duration_seconds=<实测秒数> outcome=o
 ```
 
 
+### CI 2961 修复与本地检查（2026-12-07）
+
+[CI 2961](https://log-build.mindspore.cn/job/Hyper-parallel_Github_Gate/2961) 测试的是 `cc3b42a9`。以下三项修复已合入 `monitor_dev@8c761647`。
+
+| 失败项 | 修复内容 | 本次检查 |
+| --- | --- | --- |
+| NPU Smoke 配置解析 | 六份配方清理旧 `debug.check_nan_inf/check_dataset`；启用的数据检查与模板配置迁移至 `monitor.datasets` | 六份 YAML 解析通过，训练参数逐项对比未变 |
+| distributed 依赖分层 | EP 直接调用已注入的 `statistics_callback`，移除对 trainer 的导入；保留编译保护与原上报内容 | 执行原 `test_zero_dependency_lint` 静态检查通过 |
+| CPU 重计算单测 | CPU fixture 将 checkpoint 默认设备设为 CPU，并在清理时恢复；保留两种重计算模式与原断言 | Python 语法及 Pylint 通过；尚未复跑该单测 |
+
+修改的两个 Python 文件通过本地 Pylint、语法和复杂度检查，`git diff --check` 通过。按用户要求，本次不做服务器 UT/NPU Smoke 复验；以上为修复及静态检查结果，原 35 组训练实测数据保持不变。
+
 ## 3. Packing 结果
 
 - `packing_stats`：8 ranks × 5 steps，记录 80 次 micro-batch 边界统计/检查；报告失败数 0。
@@ -88,7 +100,7 @@ timing: rank=7 step=0 phase=data_build duration_seconds=<实测秒数> outcome=o
 
 `b550fca6` 实跑中 packing 保持开启，未修改 collator、数据处理或训练 packing。边界检查覆盖已有 `cu_seq_lens` 的顺序、覆盖范围、跨行边界。配方未提供可用 padding mask/CPU positions 的项目标记 unavailable，`padding_fraction=null`；不将其算作通过填充率、位置重置或 attention kernel 隔离验证。
 
-当前 `2ce54199` 已移除 position reset、padding target 检查和 `data/unavailable` 输出；只检查已有 `cu_seq_lens` 的类型、顺序、覆盖与行边界。没有现成 padding mask 时省略 `padding_fraction`。以上 80 次检查统计保留实跑版本口径。
+当前 `8c761647` 已移除 position reset、padding target 检查和 `data/unavailable` 输出；只检查已有 `cu_seq_lens` 的类型、顺序、覆盖与行边界。没有现成 padding mask 时省略 `padding_fraction`。以上 80 次检查统计保留实跑版本口径。
 
 ## 4. 逐项运行及开销
 
@@ -219,7 +231,7 @@ W&B 的三个表格用例分别包含 205 个 Table 文件：5 个 Top-20、100 
 | `training/local_foundation_loss/rank_0/all` | rank0 的 micro loss 按有效 token 加权得到的 step loss，尚未做跨 rank 的 loss 规约 | 8.996722846 |
 | `training/grad_norm_local_post_reduce_pre_clip/rank_0/all` | 梯度规约完成、裁剪之前，rank0 本地梯度分片的 L2 范数；不是全局梯度范数 | 15.715224266 |
 
-最后一项记录的是旧版规约后本地分片范数。`monitor_dev@2ce54199` 采集规约前逐参数 micro 梯度，SDK 输出 `training/local_grad_norm/<参数名>/micro_mean` 与 `/micro_max`，控制台合并为一个 `training/local_grad_norm` 对象；采集时机、粒度和汇总方式均已变化，不能将旧值直接改名作为新指标。
+最后一项记录的是旧版规约后本地分片范数。`monitor_dev@8c761647` 采集规约前逐参数 micro 梯度，SDK 输出 `training/local_grad_norm/<参数名>/micro_mean` 与 `/micro_max`，控制台合并为一个 `training/local_grad_norm` 对象；采集时机、粒度和汇总方式均已变化，不能将旧值直接改名作为新指标。
 `rank_0/all` 表示 rank0 的整体采集范围，不是 module 筛选。Local loss 与全局 loss、local norm 与全局 norm 不要求相等。
 
 ### Data：训练工作量与 token 榜单
