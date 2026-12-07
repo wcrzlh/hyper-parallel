@@ -4,7 +4,7 @@
 
 本次短测：全采集仅 console 的相邻日志间隔均值为 **4.300 s**，相同采集开启 TensorBoard＋W&B（含逐层 Table）为 **6.132 s，变化 42.59%**。功能输出核对通过，完整表格输出的耗时明显增加。各项独立结果见第 4 节。
 
-当前代码口径对应 `monitor_dev@6275116d`，计时调整及其核对结果见第 2 节；本报告在 `monitor_dev_bak` 归档。
+当前代码口径对应 `monitor_dev@2ce54199`，计时与日志格式调整及其核对结果见第 2 节；本报告在 `monitor_dev_bak` 归档。
 
 ## 1. 验证环境与配方
 
@@ -25,18 +25,20 @@
 | 补验 | Muon 关闭/开启 NS 各 5 steps；同步 DCP、异步 DCP、HF 各 2 steps 保存 |
 | W&B | 官方 SDK offline；读回历史记录和 Table 文件 |
 
-## 2. 开启后实际增加的输出
+## 2. 当前输出格式与实测核对
+
+下表字段按当前代码列出；35 组训练的数值、开销和 SDK 对账仍对应 `b550fca6` 原始记录。格式调整的检查结果单列在下方。
 
 | 功能 | rank 日志 | SDK 输出及本轮核对 |
 | --- | --- | --- |
 | monitor 关闭 | 仅 report rank 的进度日志，含 ETA、loss、全局 grad norm、lr、吞吐/数据量/显存 | 无 monitor 诊断、无 timing |
 | monitor 基础开关 | 每 rank 每 step 一行 `training metrics: step=… rank=…`；拉起阶段单独 `timing:` | timing 只打日志，不写 SDK；没有 monitor JSONL |
-| datasets 计数/长度 | `data/local/input_tokens`、有效监督 token、rows；输入/监督长度 histogram、min/max/mean/p50/p90/p99 | 长度 histogram 与 mean 复算；标量依后端写入 |
-| Top-20 | `data/local/top_tokens` 的 token_id、count、fraction | W&B Table；核对降序、数量和 fraction=count/input_tokens |
-| packing | segment_lengths、segments_per_row、packing_checks、packing_failures、unavailable | 仅使用已有 batch 字段；具体结果见下一节 |
+| datasets 计数/长度 | `data/input_tokens`、有效监督 token、rows；输入/监督长度 histogram、min/max/mean/p50/p90/p99 | 长度 histogram 与 mean 复算；标量依后端写入 |
+| Top-20 | `data/top_tokens` 的 token_id、count、fraction | W&B Table；核对降序、数量和 fraction=count/input_tokens |
+| packing | segment_lengths、segments_per_row、packing_checks、packing_failures | 仅使用已有 batch 字段；具体结果见下一节 |
 | 模板/日志级别 | 首条 rendered template；数据日志级别配置 | 核对模板确实出现，训练数值不变 |
 | local_loss | 每个 micro 的 loss/tokens、rank 局部加权 loss | 用两个 micro 的 token 权重复算 step local loss |
-| local_grad_norm | 每个匹配参数的 `/micro_mean`、`/micro_max`、`/micro_batches` | 原始 micro 梯度 norm 的 step 内 mean/max；核对有限值、mean≤max、micro 数为 2 |
+| local_grad_norm | 一个 `training/local_grad_norm` 对象，按参数名保存 `mean`、`max`、`micro_batches` | 原始 micro 梯度 norm 的 step 内 mean/max；核对有限值、mean≤max、micro 数为 2 |
 | EP | 每层 mean/max/max_vio/empty fraction/分配数；可选 global/local expert 向量 | 核对 20 层、指定 [0,5,10]、每 2 step 采样；256 项 global 向量之和=accepted，max_vio=max/mean−1 |
 | FLOPs | 块覆盖状态、FLOPs；进度日志实际每卡 TFLOP/s | 核对 coverage complete；这里是训练算量估算对应的吞吐，不是 MFU |
 | Muon NS | 参数对应的 `optimizer/ns_norm_values` | 实际 Muon 用例核对非空、有限；AdamW 用例单独核对 unavailable |
@@ -44,6 +46,23 @@
 | TensorBoard/W&B | 本 rank local 指标仍在各自日志 | 默认 rank 7 写；另测 report_rank=0。读回 5 个 loss step 与日志对齐；timing 不进 SDK |
 
 `b550fca6` 实跑日志中的启动 timing：`distributed_init`、`process_groups`、`pretrained_weights_load`、`model_build`、`tokenizer_processor_load`、`data_transform_build`、`dataset_build`、`dataloader_build`。
+
+### 当前代码的日志格式更新（2026-12-07）
+
+| 项目 | 当前格式与检查结果 |
+| --- | --- |
+| 数据字段 | 使用 `data/XXX`，数据范围由日志行的 `rank` 标明 |
+| 局部梯度 | 只打印一次 `training/local_grad_norm`，参数名放在对象内；`mean/max` 仍为 step 内各 micro 梯度 norm 的均值/最大值 |
+| 缺失数据 | 删除 `data/unavailable` 及其原因收集逻辑；缺少输入时跳过对应统计，已有 packing 边界的实际检查失败仍输出 |
+| SDK | W&B/TensorBoard 保留逐参数 `micro_mean/micro_max` 标量 key，便于分别绘图 |
+| 本次检查 | 本地实际日志格式化函数通过两 rank、两参数检查：每步一行、参数不覆盖、计数与失败列表不重名；语法、字段删除和文档检查通过 |
+| 服务器复验 | 本次 SSH banner 握手超时，未新增服务器回归或八卡训练结果；原 35 组实测值保持不变 |
+
+日志格式示例：
+
+```text
+training metrics: step=3 rank=0 data/valid_tokens=3275 training/local_grad_norm={"a.weight": {"mean": 2.44949, "max": 3.5, "micro_batches": 2}, "b.weight": {"mean": 1.0, "max": 2.0, "micro_batches": 2}}
+```
 
 ### 当前代码的计时口径更新（2026-12-07）
 
@@ -69,7 +88,7 @@ timing: rank=7 step=0 phase=data_build duration_seconds=<实测秒数> outcome=o
 
 `b550fca6` 实跑中 packing 保持开启，未修改 collator、数据处理或训练 packing。边界检查覆盖已有 `cu_seq_lens` 的顺序、覆盖范围、跨行边界。配方未提供可用 padding mask/CPU positions 的项目标记 unavailable，`padding_fraction=null`；不将其算作通过填充率、位置重置或 attention kernel 隔离验证。
 
-当前 `6275116d` 已移除 position reset、padding target 检查及对应缺失提示；只检查已有 `cu_seq_lens` 的类型、顺序、覆盖与行边界。没有现成 padding mask 时省略 `padding_fraction`。以上 80 次检查统计保留实跑版本口径。
+当前 `2ce54199` 已移除 position reset、padding target 检查和 `data/unavailable` 输出；只检查已有 `cu_seq_lens` 的类型、顺序、覆盖与行边界。没有现成 padding mask 时省略 `padding_fraction`。以上 80 次检查统计保留实跑版本口径。
 
 ## 4. 逐项运行及开销
 
@@ -200,7 +219,7 @@ W&B 的三个表格用例分别包含 205 个 Table 文件：5 个 Top-20、100 
 | `training/local_foundation_loss/rank_0/all` | rank0 的 micro loss 按有效 token 加权得到的 step loss，尚未做跨 rank 的 loss 规约 | 8.996722846 |
 | `training/grad_norm_local_post_reduce_pre_clip/rank_0/all` | 梯度规约完成、裁剪之前，rank0 本地梯度分片的 L2 范数；不是全局梯度范数 | 15.715224266 |
 
-最后一项记录的是旧版规约后本地分片范数。`monitor_dev@6275116d` 采集规约前逐参数 micro 梯度，输出 `training/local_grad_norm/<参数名>/micro_mean` 与 `/micro_max`；采集时机、粒度和汇总方式均已变化，不能将旧值直接改名作为新指标。
+最后一项记录的是旧版规约后本地分片范数。`monitor_dev@2ce54199` 采集规约前逐参数 micro 梯度，SDK 输出 `training/local_grad_norm/<参数名>/micro_mean` 与 `/micro_max`，控制台合并为一个 `training/local_grad_norm` 对象；采集时机、粒度和汇总方式均已变化，不能将旧值直接改名作为新指标。
 `rank_0/all` 表示 rank0 的整体采集范围，不是 module 筛选。Local loss 与全局 loss、local norm 与全局 norm 不要求相等。
 
 ### Data：训练工作量与 token 榜单
