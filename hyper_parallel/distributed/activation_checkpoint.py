@@ -355,6 +355,8 @@ def compile_selective_checkpoint_policy(
 def _make_selective_checkpoint_policy_fn() -> Callable:
     """Create an isolated eager selective activation checkpointing policy."""
     matmul_counts = {False: 0, True: 0}
+    # Optional GDN replacements register after this module is imported.
+    packed_inverse = _resolve_torch_op("hyper_parallel.gdn_packed_inverse")
 
     def selective_checkpointing_policy(
         ctx: Any,
@@ -386,7 +388,7 @@ def _make_selective_checkpoint_policy_fn() -> Callable:
             if matmul_count % 2:
                 return CheckpointPolicy.MUST_SAVE
             return CheckpointPolicy.MUST_RECOMPUTE
-        if func in _SELECTIVE_AC_MUST_SAVE_OPS:
+        if func in _SELECTIVE_AC_MUST_SAVE_OPS or (packed_inverse is not None and func is packed_inverse):
             return CheckpointPolicy.MUST_SAVE
         return CheckpointPolicy.MUST_RECOMPUTE
 

@@ -319,6 +319,9 @@ def chunk_gated_delta_rule_fwd_h(
     return h, v_new, final_state
 
 
+# Triton-Ascend 3.2 can replace triton.autotune after the first JIT launch
+# with an axis tuner limited to six keys. Keep all seven backward keys and
+# the explicit config search, independent of which module compiled first.
 @triton.heuristics({
     'USE_G': lambda args: args['g'] is not None,
     'USE_GK': lambda args: args['gk'] is not None,
@@ -326,7 +329,7 @@ def chunk_gated_delta_rule_fwd_h(
     'USE_FINAL_STATE_GRADIENT': lambda args: args['dht'] is not None,
     'IS_VARLEN': lambda args: args['cu_seqlens'] is not None,
 })
-@triton.autotune(
+@triton.runtime.autotune(
     configs=get_autotune_config(multibuffer_list=(True, False)),
     key=['H', 'K', 'V', 'BT', 'BV', 'USE_G', 'IS_VARLEN'],
 )
