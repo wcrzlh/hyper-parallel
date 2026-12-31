@@ -1,0 +1,43 @@
+# Optional module entries for the dense, SDPA Qwen3.6 GQA VLM + MTP recipe.
+# Replace the existing TritonGDN entry. Keep unrelated expert entries.
+plan_overrides:
+  - match: "model.language_model.layers.*.linear_attn"
+    replace:
+      kind: module
+      source_type: transformers.models.qwen3_5_moe.modeling_qwen3_5_moe.Qwen3_5MoeGatedDeltaNet
+      exact_type: true
+      implementation:
+        _target_: hyper_parallel.models.qwen3_6_moe.replacements.dense_gdn
+  - match:
+      - "model.language_model.layers.*.input_layernorm"
+      - "model.language_model.layers.*.post_attention_layernorm"
+      - "model.language_model.norm"
+      - "mtp.pre_fc_norm_embedding"
+      - "mtp.pre_fc_norm_hidden"
+      - "mtp.layers.*.input_layernorm"
+      - "mtp.layers.*.post_attention_layernorm"
+      - "mtp.norm"
+    replace:
+      kind: module
+      source_type: transformers.models.qwen3_5_moe.modeling_qwen3_5_moe.Qwen3_5MoeRMSNorm
+      exact_type: true
+      implementation:
+        _target_: hyper_parallel.models.qwen3_6_moe.replacements.dense_rms_norm
+  - match: ["model.language_model.layers.*.self_attn", "mtp.layers.*.self_attn"]
+    replace:
+      kind: module
+      source_type: transformers.models.qwen3_5_moe.modeling_qwen3_5_moe.Qwen3_5MoeAttention
+      exact_type: true
+      implementation:
+        _target_: hyper_parallel.models.qwen3_6_moe.replacements.causal_gqa
+        # Set true on selected layers using HP checkpoint replay. This budget
+        # covers 8 retained results at 48K or 6 at 64K on a single device.
+        cache_attention: false
+        cache_budget_mib: 3456
+  - match: "lm_head"
+    replace:
+      kind: module
+      source_type: torch.nn.Linear
+      exact_type: true
+      implementation:
+        _target_: hyper_parallel.models.qwen3_6_moe.replacements.chunk_loss_head

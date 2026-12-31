@@ -150,7 +150,8 @@ def mtp_forward(
     def ce(hidden: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
         """Score already aligned labels using the configured CE memory path."""
         if chunk_loss_chunk_size:
-            return chunked_cross_entropy(hidden, labels, model.lm_head.weight, chunk_size=chunk_loss_chunk_size)
+            chunk_loss = getattr(model.lm_head, "_hp_chunked_cross_entropy", chunked_cross_entropy)
+            return chunk_loss(hidden, labels, model.lm_head.weight, chunk_size=chunk_loss_chunk_size)
         logits = model.lm_head(hidden).float()
         return F.cross_entropy(logits.reshape(-1, logits.shape[-1]), labels.reshape(-1), reduction="sum")
 

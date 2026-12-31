@@ -52,7 +52,8 @@ def _chunk_loss_forward(
             raise ValueError("Qwen VLM Chunk Loss mask must match targets")
         targets = targets.masked_fill(~chunk_loss_mask.bool(), chunk_loss_ignore_index)
     # The batch adapter shifts globally before CP slicing; chunks never shift again.
-    loss_sum = chunked_cross_entropy(
+    chunk_loss = getattr(model.lm_head, "_hp_chunked_cross_entropy", chunked_cross_entropy)
+    loss_sum = chunk_loss(
         outputs.last_hidden_state, targets, model.lm_head.weight,
         chunk_size=chunk_loss_chunk_size, ignore_index=chunk_loss_ignore_index,
     )
